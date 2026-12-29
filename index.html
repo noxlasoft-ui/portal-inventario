@@ -3,221 +3,289 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#10233f">
+    <meta name="theme-color" content="#f26b4f">
     <meta name="description" content="Portal local para preparar pedidos y consultar el inventario de COISA HOGAR.">
-    <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./public/icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="./public/manifest.webmanifest">
     <title>Pedidos · COISA HOGAR</title>
     <link rel="stylesheet" href="./src/styles.css">
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="./" aria-label="COISA HOGAR, inicio">
-          <span class="brand-mark" aria-hidden="true">CH</span>
-          <span class="brand-copy">
-            <strong>COISA HOGAR</strong>
-            <small>Inventario y pedidos</small>
-          </span>
-        </a>
+        <div class="topbar-left">
+          <a class="brand" href="./" aria-label="COISA HOGAR, inicio">
+            <span class="brand-mark" aria-hidden="true">CH</span>
+            <span class="brand-copy">
+              <strong>COISA HOGAR</strong>
+              <small>ERP · Pedidos e inventario</small>
+            </span>
+          </a>
+          <nav class="erp-nav" aria-label="Secciones del portal">
+            <button type="button" class="erp-nav-tab is-active" data-erp-view="orders">Pedidos</button>
+            <button type="button" class="erp-nav-tab" data-erp-view="board">Tablero</button>
+            <button type="button" class="erp-nav-tab" data-erp-view="inventory">Inventario</button>
+            <button type="button" class="erp-nav-tab" data-erp-view="reports">Reportes</button>
+          </nav>
+        </div>
         <div class="top-actions">
           <span id="connectionStatus" class="connection-status"><span class="status-dot"></span><span>En este dispositivo</span></span>
           <button id="installButton" class="button button-quiet install-button" type="button" hidden>Instalar app</button>
           <button id="themeToggle" class="button button-quiet theme-toggle" type="button" aria-label="Cambiar a tema oscuro" aria-pressed="false"><span aria-hidden="true">◐</span><span class="theme-label">Tema oscuro</span></button>
-          <button id="loadTopButton" class="button button-quiet top-load-button" type="button">Cargar archivo XML</button>
+          <button id="loadTopButton" class="button button-accent top-load-button" type="button">Cargar XML</button>
         </div>
       </header>
 
-      <main>
+      <main class="erp-main">
         <div id="fileProtocolNotice" class="message file-protocol-notice" role="alert" hidden>
           Estás abriendo el archivo fuente <strong>index.html</strong>, que no puede cargar el módulo del portal de forma directa.
           <a href="./portal.html">Abre Portal de pedidos (portal.html)</a> para importar el inventario.
         </div>
+
         <section class="page-heading" aria-labelledby="pageTitle">
           <div>
-            <p class="eyebrow">GESTIÓN COMERCIAL</p>
+            <p class="eyebrow">GESTIÓN COMERCIAL · COISA HOGAR</p>
             <h1 id="pageTitle">Nota de pedido</h1>
-            <p class="page-subtitle">Busca lo que necesitas y prepara el pedido paso a paso.</p>
+            <p class="page-subtitle">Busca lo que necesitas, audita existencias y prepara el pedido paso a paso.</p>
           </div>
-          <div id="inventoryBadge" class="inventory-badge" role="status" aria-live="polite">
-            <span class="status-dot"></span><span>Inventario pendiente</span>
+          <div class="heading-meta">
+            <div id="inventoryBadge" class="inventory-badge" role="status" aria-live="polite">
+              <span class="status-dot"></span><span>Inventario pendiente</span>
+            </div>
+            <button id="erpQuickAuditBtn" class="button button-secondary" type="button">Auditar pedido</button>
           </div>
+        </section>
+
+        <!-- ERP KPI Strip (coral/amber accent + neutral surfaces) -->
+        <section class="erp-kpi-grid" aria-label="Indicadores clave">
+          <article class="erp-kpi-card is-accent">
+            <span class="erp-kpi-label">Líneas en pedido</span>
+            <strong id="kpiLinesCount" class="erp-kpi-value">0</strong>
+            <span id="kpiLinesSub" class="erp-kpi-sub">Borrador activo</span>
+          </article>
+          <article class="erp-kpi-card">
+            <span class="erp-kpi-label">Unidades / Cajas</span>
+            <strong id="kpiUnitsCount" class="erp-kpi-value">0</strong>
+            <span id="kpiCasesSub" class="erp-kpi-sub">0 cajas (CJ)</span>
+          </article>
+          <article class="erp-kpi-card">
+            <span class="erp-kpi-label">Catálogo activo</span>
+            <strong id="kpiCatalogCount" class="erp-kpi-value">0</strong>
+            <span id="kpiStockTotalSub" class="erp-kpi-sub">0 uds en almacenes</span>
+          </article>
+          <article class="erp-kpi-card">
+            <span class="erp-kpi-label">Alertas / Faltantes</span>
+            <strong id="kpiAlertsCount" class="erp-kpi-value">0</strong>
+            <span id="kpiAlertsSub" class="erp-kpi-sub">Sin color o sin stock</span>
+          </article>
         </section>
 
         <div id="importMessage" class="message" role="status" aria-live="polite" hidden></div>
 
-        <nav class="mobile-tabs" aria-label="Secciones del pedido">
-          <button class="mobile-tab is-active" type="button" data-mobile-view="catalog" aria-pressed="true">
-            <span aria-hidden="true">⌕</span> Catálogo
-          </button>
-          <button class="mobile-tab" type="button" data-mobile-view="order" aria-pressed="false">
-            <span aria-hidden="true">▤</span> Mi pedido <span id="mobileLineCount" class="tab-count">0</span>
-          </button>
-        </nav>
-
-        <div class="workspace">
-          <section id="catalogPanel" class="panel catalog-panel" aria-labelledby="catalogTitle">
-            <div class="panel-heading">
-              <div>
-                <h2 id="catalogTitle">Productos</h2>
-                <p>Busca por nombre, código o marca.</p>
-              </div>
-              <div class="inventory-controls">
-                <button id="repoLoadButton" class="button button-primary panel-load-button repo-load-button" type="button"><span class="desktop-button-label">Actualizar desde repositorio</span><span class="mobile-button-label">Repositorio</span></button>
-                <button id="loadButton" class="button button-secondary panel-load-button" type="button"><span class="desktop-button-label">Archivos XML</span><span class="mobile-button-label">Archivo</span></button>
-              </div>
-              <input id="xmlFile" class="visually-hidden" type="file" accept=".xml,.XML,text/xml,application/xml,application/octet-stream" aria-label="Seleccionar inventario XML de precios y existencias" multiple>
-            </div>
-
-            <button id="dropZone" class="import-card" type="button">
-              <span class="import-icon" aria-hidden="true">↑</span>
-              <span class="import-copy">
-                <strong id="fileStatus">Inventario central disponible</strong>
-                <small id="fileDetail">Elige el XML con precios y el de existencias a la vez, o carga solo el de precios.</small>
-              </span>
-              <span class="import-action">Elegir archivos</span>
-            </button>
-            <p class="repository-note">El inventario central se publica en un repositorio público y puede incluir costos y precios.</p>
-
-            <div class="search-fields">
-              <label class="search-box">
-                <span class="field-label">Buscar producto</span>
-                <span class="search-control-wrap">
-                  <span class="search-icon" aria-hidden="true">⌕</span>
-                  <input id="searchInput" type="search" placeholder="Ej. código, termo, marca…" autocomplete="off" spellcheck="false" disabled>
-                  <button id="clearSearch" class="clear-search" type="button" aria-label="Limpiar búsqueda" hidden>×</button>
-                </span>
+        <!-- VIEW 1: TOMA DE PEDIDOS (Full existing workspace preserved) -->
+        <div id="erpViewOrders" class="erp-view is-active">
+          <section class="panel order-header-panel" aria-label="Datos del pedido">
+            <div class="order-fields">
+              <label class="field">
+                <span>Encargado</span>
+                <input id="managerInput" type="text" maxlength="80" placeholder="Nombre del encargado" autocomplete="name">
               </label>
-              <label class="department-field">
-                <span class="field-label">Departamento</span>
-                <select id="departmentFilter" disabled>
-                  <option value="">Todos</option>
-                </select>
+              <label class="field">
+                <span>Teléfono</span>
+                <input id="phoneInput" type="tel" maxlength="35" placeholder="0414-0000000" autocomplete="tel">
+              </label>
+              <label class="field">
+                <span>N.º de pedido</span>
+                <input id="orderNumberInput" type="text" maxlength="20" placeholder="0000001" inputmode="numeric">
               </label>
             </div>
-
-            <div class="result-meta">
-              <span id="resultCount">Primero carga el inventario</span>
-              <span id="resultLimit"></span>
-            </div>
-            <div id="productList" class="product-list" aria-live="polite">
-              <div class="empty-state">
-                <span class="empty-icon" aria-hidden="true">▦</span>
-                <strong>Tu catálogo aparecerá aquí</strong>
-                <span>Carga el inventario desde el repositorio o selecciona un archivo XML.</span>
-              </div>
-            </div>
-            <button id="showMoreButton" class="button button-secondary show-more" type="button" hidden>Ver más productos</button>
-
-            <div class="add-box">
-              <div class="add-selection">
-                <span class="field-label">Producto seleccionado</span>
-                <strong id="selectedProduct">Toca un producto del catálogo.</strong>
-                <label id="persianaColorField" class="persiana-color-field" hidden>
-                  <span class="field-label">Color del producto (obligatorio)</span>
-                  <select id="persianaColorInput" disabled>
-                    <option value="">Selecciona un color</option>
-                  </select>
-                </label>
-              </div>
-              <div class="add-controls">
-                <label>
-                  <span class="field-label">Cantidad</span>
-                  <input id="quantityInput" type="number" min="0.01" step="any" value="1" inputmode="decimal" disabled>
-                </label>
-                <label>
-                  <span class="field-label">Unidad</span>
-                  <select id="unitInput" disabled>
-                    <option>CJ</option><option>UND</option><option>MT</option><option>PAQ</option><option>JGO</option>
-                  </select>
-                </label>
-                <button id="addButton" class="button button-primary add-button" type="button" disabled>＋ Agregar al pedido</button>
-              </div>
+            <div class="order-actions">
+              <input id="orderFileInput" type="file" accept=".xlsx,.xlsm" hidden>
+              <button id="importOrderButton" class="button button-secondary" type="button">Importar pedido (.xlsx)</button>
+              <button id="exportButton" class="button button-primary" type="button" disabled>Exportar pedido (.xlsx)</button>
+              <button id="clearOrderButton" class="button button-quiet" type="button" disabled>Limpiar pedido</button>
             </div>
           </section>
 
-          <section id="orderPanel" class="panel order-panel" aria-labelledby="orderTitle">
-            <div class="panel-heading order-heading">
-              <div>
-                <h2 id="orderTitle">Mi pedido</h2>
-                <p id="orderHint">Los cambios se guardan automáticamente.</p>
+          <section class="workspace" aria-label="Catálogo y pedido">
+            <section class="panel catalog-panel" aria-label="Catálogo de productos">
+              <div class="panel-head">
+                <div>
+                  <h2>Catálogo</h2>
+                  <p id="catalogMeta" class="panel-meta">Carga el XML para buscar productos.</p>
+                </div>
+                <div class="catalog-head-actions">
+                  <input id="xmlFileInput" type="file" accept=".xml,text/xml,application/xml" hidden>
+                  <button id="loadCatalogButton" class="button button-secondary" type="button">Importar XML</button>
+                </div>
               </div>
-              <span id="rowCounter" class="request-count">0 productos</span>
-            </div>
 
-            <div class="order-fields">
-              <label>
-                <span class="field-label">Encargado responsable</span>
-                <input id="managerInput" type="text" placeholder="Nombre y apellido" maxlength="80" autocomplete="name">
-              </label>
-              <label>
-                <span class="field-label">Teléfono</span>
-                <input id="phoneInput" type="tel" placeholder="Teléfono de contacto" maxlength="35" autocomplete="tel">
-              </label>
-              <label>
-                <span class="field-label">N.º de pedido</span>
-                <input id="orderInput" type="text" value="0000001" inputmode="numeric" maxlength="20" autocomplete="off">
-              </label>
-            </div>
-
-            <div class="order-import">
-              <label class="order-import-toggle">
-                <input id="orderExcelToggle" type="checkbox">
-                <span><strong>Reposición desde Excel</strong><small>Agrega los productos de un .xlsx al pedido actual; no lo reemplaza.</small></span>
-              </label>
-              <input id="orderExcelFile" class="visually-hidden" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Seleccionar pedido Excel para reponer productos">
-            </div>
-
-            <div id="reconcileNotice" class="reconcile-notice" role="status" hidden></div>
-            <div id="requestContent" class="request-content">
-              <div class="request-empty">
-                <span class="empty-icon" aria-hidden="true">▤</span>
-                <strong>Tu pedido está vacío</strong>
-                <span>Agrega productos desde el catálogo.</span>
+              <div class="search-row">
+                <label class="field search-field">
+                  <span class="sr-only">Buscar producto por código o nombre</span>
+                  <input id="searchInput" type="search" placeholder="Buscar por código, SKU, marca o descripción…" autocomplete="off">
+                </label>
+                <button id="clearSearchButton" class="button button-quiet" type="button" hidden>Limpiar</button>
               </div>
-            </div>
 
-            <div class="request-footer">
-              <div class="totals">
-                <div><span>Productos</span><strong id="lineTotal">0</strong></div>
-                <div><span>Bultos (CJ)</span><strong id="caseTotal">0</strong></div>
+              <div id="catalogList" class="catalog-list" role="list"></div>
+              <div class="catalog-footer">
+                <button id="loadMoreButton" class="button button-quiet" type="button" hidden>Mostrar más productos</button>
               </div>
-              <button id="exportButton" class="button button-primary export-button" type="button" disabled>⇩ Descargar Excel</button>
-            </div>
-            <div class="alert-preferences">
-              <label><input id="soundToggle" type="checkbox"><span>Sonido suave de alerta</span></label>
-            </div>
-            <button id="clearOrderButton" class="clear-order" type="button" disabled>Vaciar pedido</button>
+            </section>
+
+            <section class="panel draft-panel" aria-label="Líneas del pedido">
+              <div class="panel-head">
+                <div>
+                  <h2>Pedido actual</h2>
+                  <p id="draftSummary" class="panel-meta">Sin líneas agregadas.</p>
+                </div>
+                <button id="auditButton" class="button button-secondary" type="button" disabled>Auditar</button>
+              </div>
+
+              <div id="selectedProductBar" class="selected-bar" hidden>
+                <div class="selected-info">
+                  <strong id="selectedCode"></strong>
+                  <span id="selectedName"></span>
+                </div>
+                <div class="selected-controls">
+                  <label class="field compact-field">
+                    <span>Cant.</span>
+                    <input id="qtyInput" type="number" min="0.01" step="any" value="1" inputmode="decimal">
+                  </label>
+                  <label class="field compact-field">
+                    <span>Unidad</span>
+                    <select id="unitSelect">
+                      <option value="CJ">CJ</option>
+                      <option value="UND">UND</option>
+                      <option value="MT">MT</option>
+                      <option value="PAQ">PAQ</option>
+                      <option value="JGO">JGO</option>
+                    </select>
+                  </label>
+                  <label id="colorField" class="field compact-field" hidden>
+                    <span>Color</span>
+                    <select id="colorSelect"></select>
+                  </label>
+                  <button id="addLineButton" class="button button-primary" type="button">Agregar</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="order-table">
+                  <thead>
+                    <tr>
+                      <th>Código</th>
+                      <th>Producto</th>
+                      <th>Color</th>
+                      <th>Cant.</th>
+                      <th>Und.</th>
+                      <th>Estado</th>
+                      <th aria-label="Acciones"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="orderLinesBody"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
         </div>
 
-        <footer class="app-footer">
-          <p>La información del inventario local y los pedidos se guarda solo en este dispositivo. El XML central está disponible públicamente en el repositorio.</p>
-          <p>Derechos de la aplicación: <strong>JORGE ALBERTO PAREJO LANDINEZ</strong>. Las marcas y los datos comerciales pertenecen a sus respectivos titulares.</p>
-        </footer>
+        <!-- VIEW 2: TABLERO (Kanban + Resumen de estado del pedido) -->
+        <section id="erpViewBoard" class="erp-view" aria-label="Tablero de pedido">
+          <div class="erp-board-grid">
+            <article class="panel erp-lane">
+              <div class="erp-lane-head">
+                <h3>Borrador</h3>
+                <span id="boardDraftCount" class="erp-pill">0</span>
+              </div>
+              <p class="panel-meta">Líneas listas para revisar o completar color.</p>
+              <div id="boardDraftList" class="erp-lane-list"></div>
+            </article>
+            <article class="panel erp-lane">
+              <div class="erp-lane-head">
+                <h3>Requiere atención</h3>
+                <span id="boardAlertCount" class="erp-pill is-warn">0</span>
+              </div>
+              <p class="panel-meta">Faltantes, sin color asignado o con alerta de auditoría.</p>
+              <div id="boardAlertList" class="erp-lane-list"></div>
+            </article>
+            <article class="panel erp-lane">
+              <div class="erp-lane-head">
+                <h3>Listo para Excel</h3>
+                <span id="boardReadyCount" class="erp-pill is-ok">0</span>
+              </div>
+              <p class="panel-meta">Validado para exportar con order-template.js.</p>
+              <div id="boardReadyBox" class="erp-ready-box"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 3: INVENTARIO POR CATEGORÍA Y ALMACÉN -->
+        <section id="erpViewInventory" class="erp-view" aria-label="Inventario por categoría">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Existencias por almacén</h2>
+                <p class="panel-meta">Distribución cargada desde TOMA DE INVENTARIO.xml y cruce con catálogo.</p>
+              </div>
+            </div>
+            <div id="erpWarehouseGrid" class="erp-warehouse-grid"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Familias / Categorías</h2>
+                <p class="panel-meta">Agrupación automática por prefijo o marca del XML.</p>
+              </div>
+            </div>
+            <div id="erpCategoryGrid" class="erp-category-grid"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: REPORTES VISUALES -->
+        <section id="erpViewReports" class="erp-view" aria-label="Reportes visuales">
+          <div class="erp-reports-grid">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Existencia por almacén</h2>
+                  <p class="panel-meta">Comparativa visual en unidades (es-VE).</p>
+                </div>
+              </div>
+              <div id="erpWarehouseChart" class="erp-bar-chart"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Composición del pedido</h2>
+                  <p class="panel-meta">Distribución por unidad de despacho.</p>
+                </div>
+              </div>
+              <div id="erpUnitsChart" class="erp-bar-chart"></div>
+            </article>
+          </div>
+        </section>
       </main>
     </div>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <dialog id="auditDialog" class="audit-dialog" aria-labelledby="auditTitle">
-      <div class="audit-dialog-content">
-        <h2 id="auditTitle">Auditoría del pedido</h2>
-        <p>Revisión de existencias reales por sucursal antes de generar el archivo.</p>
-        <ul id="auditResults" class="audit-results"></ul>
-        <label class="audit-acknowledge">
-          <input id="auditAcknowledge" type="checkbox">
-          <span>Confirmar de todas formas y descargar este pedido</span>
-        </label>
-        <div class="audit-actions">
-          <button id="auditCancel" class="button button-secondary" type="button">Cerrar y corregir</button>
-          <button id="auditConfirm" class="button button-primary" type="button" disabled>Confirmar y descargar</button>
+
+    <!-- Audit Modal -->
+    <dialog id="auditDialog" class="dialog">
+      <form method="dialog" class="dialog-card">
+        <div class="dialog-head">
+          <h2>Auditoría del pedido</h2>
+          <button id="closeAuditButton" class="button button-quiet" type="button" aria-label="Cerrar">✕</button>
         </div>
-      </div>
+        <div id="auditSummary" class="audit-summary"></div>
+        <div id="auditBody" class="audit-body"></div>
+        <div class="dialog-foot">
+          <button id="exportAuditButton" class="button button-primary" type="button">Exportar de todos modos</button>
+          <button class="button button-secondary" value="cancel">Cerrar</button>
+        </div>
+      </form>
     </dialog>
-    <script>
-      if (location.protocol === "file:" && !location.pathname.toLowerCase().endsWith("/portal.html")) {
-        document.getElementById("fileProtocolNotice").hidden = false;
-      }
-    </script>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="./src/app.js"></script>
   </body>
 </html>
