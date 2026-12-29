@@ -24,7 +24,7 @@ El archivo real `TOMA DE INVENTARIO.xml` en la raíz es la fuente de existencias
 
 El XML de existencias se publica junto con la aplicación y es accesible para los visitantes del sitio; verifica que sus campos comerciales, incluido `Costo`, se puedan publicar antes de actualizarlo.
 
-El portal funciona sin backend, webhook ni variables de entorno de notificación. Las alertas se muestran en pantalla: los códigos duplicados parpadean en ámbar/rojo, stock `<= -20` en rojo rápido y stock `=== 0` en naranja/rojo. El sonido suave es opcional; la auditoría por sucursal se presenta antes de cada descarga y requiere confirmación explícita para continuar.
+El portal funciona sin backend, webhook ni variables de entorno de notificación. Las alertas se muestran en pantalla: los códigos duplicados parpadean en ámbar/rojo, stock `<= -20` en rojo rápido y stock `=== 0` en naranja/rojo. Los destellos se detienen automáticamente en 1.4-2 segundos; el sonido suave es opcional. La auditoría por sucursal se presenta antes de cada descarga y requiere confirmación explícita para continuar.
 
 ## Desarrollo web y PWA
 

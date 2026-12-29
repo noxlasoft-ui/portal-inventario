@@ -269,9 +269,9 @@ h1, h2 { font-family: ui-sans-serif, system-ui, sans-serif; }
 .request-lines { max-height: 360px; overflow: auto; overscroll-behavior: contain; }
 .order-line { padding: 12px 20px; display: grid; grid-template-columns: minmax(0,1fr) 92px 74px 38px; align-items: center; gap: 9px; border-bottom: 1px solid #edf1f6; }
 .order-line:last-child { border-bottom: 0; }
-.order-line-duplicate { animation: alert-duplicate .8s steps(2, end) infinite; }
-.order-line-critical { animation: alert-critical .48s steps(2, end) infinite; }
-.order-line-zero { animation: alert-zero 1s steps(2, end) infinite; }
+.order-line-duplicate { animation: alert-duplicate .8s steps(2, end) 2; }
+.order-line-critical { animation: alert-critical .48s steps(2, end) 3; }
+.order-line-zero { animation: alert-zero 1s steps(2, end) 2; }
 @keyframes alert-duplicate { 0%, 100% { background: #ffe2a8; } 50% { background: #ffd1d1; } }
 @keyframes alert-critical { 50% { background: #ffd1d1; } }
 @keyframes alert-zero { 50% { background: #ffc4b5; } }
@@ -310,8 +310,8 @@ h1, h2 { font-family: ui-sans-serif, system-ui, sans-serif; }
 .toast { position: fixed; z-index: 20; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; max-width: calc(100vw - 32px); padding: 12px 16px; transform: translate(-50%, 12px); border-radius: 11px; color: white; background: #1c304c; box-shadow: 0 8px 28px #152b4833; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease; }
 .toast.is-visible { transform: translate(-50%, 0); opacity: 1; }
 .stock-location { display: inline-block; margin-right: 9px; }
-.stock-critical { color: #991b1b; font-weight: 850; animation: alert-critical .48s steps(2, end) infinite; }
-.stock-zero { color: #9a4a12; font-weight: 850; animation: alert-zero 1s steps(2, end) infinite; }
+.stock-critical { color: #991b1b; font-weight: 850; animation: alert-critical .48s steps(2, end) 3; }
+.stock-zero { color: #9a4a12; font-weight: 850; animation: alert-zero 1s steps(2, end) 2; }
 .audit-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--surface); box-shadow: 0 22px 80px #10233f55; }
 .audit-dialog::backdrop { background: #0c1930a8; }
 .audit-dialog-content { padding: 22px; }
