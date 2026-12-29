@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const dist = resolve(root, "dist");
 let html = await readFile(resolve(dist, "index.html"), "utf8");
+const stockXml = await readFile(resolve(root, "TOMA DE INVENTARIO.xml"), "utf8");
 
 function assetPath(reference) {
   const path = resolve(dist, reference.replace(/^\.\//, ""));
@@ -24,6 +25,8 @@ for (const match of scripts) {
 }
 
 html = html.replace(/<link\b(?=[^>]*\brel=["'](?:manifest|icon|apple-touch-icon)["'])[^>]*>\s*/gi, "");
+const embeddedStock = JSON.stringify(stockXml).replace(/</g, "\\u003c");
+html = html.replace("</head>", `  <script>window.__INVENTORY_STOCK_XML__ = ${embeddedStock};</script>\n  </head>`);
 if (/<script\b[^>]*\bsrc=["']/i.test(html) || /<script\b[^>]*\btype=["']module["']/i.test(html) || /<link\b[^>]*\brel=["']stylesheet["']/i.test(html)) {
   throw new Error("The standalone portal must not depend on external scripts or stylesheets.");
 }

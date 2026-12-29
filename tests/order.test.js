@@ -41,6 +41,13 @@ test("adds and combines matching product lines without changing other units", ()
   assert.throws(() => addLine(draft, firstProduct, 1, "INVALID"), /unidad/);
 });
 
+test("keeps duplicate rows separate when importing an order for SKU auditing", () => {
+  const first = addLine(emptyDraft(), firstProduct, 1, "CJ", null, true);
+  const imported = addLine(first, firstProduct, 2, "CJ", null, true);
+  assert.equal(imported.lines.length, 2);
+  assert.deepEqual(imported.lines.map(({ quantity }) => quantity), [1, 2]);
+});
+
 test("inventory replacement refreshes matching codes and preserves unmatched draft lines", () => {
   const draft = addLine(addLine(emptyDraft(), firstProduct, 2, "CJ"), secondProduct, 1, "UND");
   const updated = reconcileDraft(draft, [updatedProduct]);

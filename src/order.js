@@ -47,7 +47,7 @@ export function normalizeDraft(value) {
   };
 }
 
-export function addLine(draft, product, quantity, unit, color = null) {
+export function addLine(draft, product, quantity, unit, color = null, preserveLine = false) {
   const amount = roundQuantity(quantity);
   const normalizedUnit = String(unit || "").trim().toUpperCase();
   const selectedColor = color ? getProductColorByCode(product, color.code) : null;
@@ -65,7 +65,7 @@ export function addLine(draft, product, quantity, unit, color = null) {
   }
 
   const lines = draft.lines.map((line) => ({ ...line }));
-  const existing = lines.find(
+  const existing = preserveLine ? null : lines.find(
     (line) =>
       !line.missing &&
       line.product.code.toLocaleLowerCase("es") === String(product.code).trim().toLocaleLowerCase("es") &&

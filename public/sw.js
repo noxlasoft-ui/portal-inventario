@@ -34,6 +34,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (url.pathname.endsWith("/TOMA%20DE%20INVENTARIO.xml")) {
+    event.respondWith(
+      fetch(request, { cache: "no-store" }).then(async (response) => {
+        if (response.ok) await caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+        return response;
+      }).catch(async () => (await caches.match(request)) || Response.error())
+    );
+    return;
+  }
+
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).then((response) => {

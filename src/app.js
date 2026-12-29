@@ -7,6 +7,7 @@ import {
 } from "./inventory.js";
 import { parseOrderWorkbook } from "./import-xlsx.js";
 import { createWorkbookBlob, safeOrderFilename } from "./export-xlsx.js";
+import { auditarPedido, findDuplicateSkus, normalizeSku } from "./audit.js";
 import {
   getProductColorByCode,
   getProductColorFromDescription,
@@ -31,7 +32,7 @@ import { readSavedState, writeDraft, writeSavedState } from "./storage.js";
 const $ = (id) => document.getElementById(id);
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const PAGE_SIZE = 80;
-const state = { inventory: [], inventoryInfo: null, draft: emptyDraft() };
+const state = { inventory: [], inventoryInfo: null, stockLocations: [], draft: emptyDraft() };
 let isImporting = false;
 let selectedProduct = null;
 let visibleProducts = PAGE_SIZE;
@@ -40,6 +41,8 @@ let draftSaveTimer;
 let searchTimer;
 let persistenceQueue = Promise.resolve();
 let installPrompt = null;
+let soundContext;
+let lastSoundAt = 0;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -84,7 +87,10 @@ function inventorySnapshot(inventory = state.inventory, info = state.inventoryIn
 
 function stateSnapshot(nextState = state) {
   return {
-    inventory: inventorySnapshot(nextState.inventory, nextState.inventoryInfo),
+    inventory: inventorySnapshot(nextState.inventory, {
+      ...nextState.inventoryInfo,
+      stockLocations: nextState.stockLocations || nextState.inventoryInfo?.stockLocations || []
+    }),
     draft: nextState.draft
   };
 }
@@ -105,6 +111,12 @@ function saveDraftSoon() {
 }
 
 function saveDraft(nextDraft, rerender = true) {
+  const alertKeys = (lines) => {
+    const audit = auditarPedido(flattenStockLocations(), lines);
+    return [...audit.orderedStockAlerts, ...audit.duplicates].map((alert) => JSON.stringify(alert));
+  };
+  const previousAlerts = new Set(alertKeys(state.draft.lines));
+  if (alertKeys(nextDraft.lines).some((alert) => !previousAlerts.has(alert))) playAuditSound();
   state.draft = nextDraft;
   if (rerender) renderOrder();
   saveDraftSoon();
@@ -207,9 +219,11 @@ function renderProductAvailability(product) {
   const locations = product.availability
     .map(({ locationName, available, existence }) => {
       const quantity = existence === available ? existence : `${existence} (disp. ${available})`;
-      return `${escapeHtml(locationName)}: ${quantity}`;
+      const warningClass = existence <= -20 ? " stock-critical" : existence === 0 ? " stock-zero" : "";
+      const warningLabel = existence <= -20 ? " · CRÍTICO NEGATIVO" : existence === 0 ? " · AGOTADO / PEDIR" : "";
+      return `<span class="stock-location${warningClass}">${escapeHtml(locationName)}: ${escapeHtml(quantity)}${warningLabel}</span>`;
     })
-    .join(" · ");
+    .join("");
   return `<small class="product-stock">Existencia: ${locations}</small>`;
 }
 
@@ -277,6 +291,14 @@ function renderOrder() {
   const draft = state.draft;
   updateOrderSummary(draft);
   const content = $("requestContent");
+  const audit = auditarPedido(flattenStockLocations(state.stockLocations), draft.lines);
+  const duplicateCounts = new Map(audit.duplicates.map(({ sku, count }) => [sku, count]));
+  const stockAlertsBySku = new Map();
+  for (const alert of audit.orderedStockAlerts) {
+    const alerts = stockAlertsBySku.get(alert.sku) || [];
+    alerts.push(alert);
+    stockAlertsBySku.set(alert.sku, alerts);
+  }
   if (!draft.lines.length) {
     content.innerHTML = '<div class="request-empty"><span class="empty-icon" aria-hidden="true">▤</span><strong>Tu pedido está vacío</strong><span>Agrega productos desde el catálogo o importa una reposición desde Excel.</span></div>';
     syncControlStates();
@@ -284,11 +306,22 @@ function renderOrder() {
   }
   content.innerHTML = `<div class="request-lines">${draft.lines.map((line, index) => {
     const colors = getProductColors(line.product);
+    const sku = normalizeSku(line.product.code);
+    const duplicateCount = duplicateCounts.get(sku) || 0;
+    const stockAlerts = stockAlertsBySku.get(sku) || [];
+    const hasCriticalStock = stockAlerts.some(({ type }) => type === "critical-negative");
+    const hasZeroStock = stockAlerts.some(({ type }) => type !== "critical-negative");
+    const alertClass = duplicateCount ? " order-line-duplicate" : hasCriticalStock ? " order-line-critical" : hasZeroStock ? " order-line-zero" : "";
+    const alertLabel = duplicateCount
+      ? `<small class="alert-badge duplicate-badge">DUPLICADO ×${duplicateCount}</small>`
+      : stockAlerts.length
+        ? `<small class="alert-badge${hasCriticalStock ? " critical-badge" : " stock-badge"}">${stockAlerts.map(({ location, stock, type }) => `${type === "critical-negative" ? "CRÍTICO NEGATIVO" : stock === 0 ? "AGOTADO / PEDIR" : "STOCK NEGATIVO"} · ${escapeHtml(location)}: ${stock}`).join(" | ")}</small>`
+        : "";
     return `
-      <div class="order-line" data-order-line="${index}">
+      <div class="order-line${alertClass}" data-order-line="${index}">
         <span class="order-line-product">
           <strong>${escapeHtml(line.product.fullDescription || line.product.item)}</strong>
-          <small class="${line.missing ? "stale-label" : ""}">${escapeHtml(line.product.code)}${line.missing ? " · No está en el inventario actual" : ""}</small>
+          <small class="${line.missing ? "stale-label" : ""}">${escapeHtml(line.product.code)}${line.missing ? " · No está en el inventario actual" : ""}</small>${alertLabel}
         </span>
         <input class="line-quantity" type="number" min="0.01" step="any" value="${escapeHtml(line.quantity)}" aria-label="Cantidad para ${escapeHtml(line.product.item)}" data-line-quantity="${index}">
         <select class="line-unit" aria-label="Unidad para ${escapeHtml(line.product.item)}" data-line-unit="${index}">
@@ -346,6 +379,58 @@ function renderAll() {
   renderOrder();
 }
 
+function flattenStockLocations(locations = state.stockLocations) {
+  return (locations || []).flatMap((location) => (location.products || []).map((product) => ({
+    ...product,
+    locationCode: location.code,
+    locationName: location.name
+  })));
+}
+
+function configuredOn(id, key, defaultValue = false) {
+  try {
+    const value = localStorage.getItem(key);
+    if (value === null) return defaultValue;
+    $(id).checked = value === "true";
+    return $(id).checked;
+  } catch {
+    return defaultValue;
+  }
+}
+
+function setPreference(key, value) {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    showToast("No se pudo guardar esta preferencia en el dispositivo.");
+  }
+}
+
+function playAuditSound() {
+  if (!$("soundToggle").checked || Date.now() - lastSoundAt < 60000) return;
+  lastSoundAt = Date.now();
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    soundContext ||= new AudioContext();
+    if (soundContext.state === "suspended") {
+      soundContext.resume().catch(() => showToast("El navegador bloqueó el sonido; interactúa con la página e inténtalo otra vez."));
+    }
+    const oscillator = soundContext.createOscillator();
+    const gain = soundContext.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = 740;
+    gain.gain.setValueAtTime(0.035, soundContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, soundContext.currentTime + 0.12);
+    oscillator.connect(gain);
+    gain.connect(soundContext.destination);
+    oscillator.start();
+    oscillator.stop(soundContext.currentTime + 0.12);
+  } catch {
+    showToast("El sonido de alertas no está disponible en este navegador.");
+  }
+}
+
 function setSelectedProduct(product) {
   const sameProduct = selectedProduct?.code === product?.code;
   selectedProduct = product;
@@ -389,6 +474,17 @@ async function commitInventoryData({
   confirmReplacement = false
 }) {
   const previousInfo = state.inventoryInfo || {};
+  let stockSourceError = "";
+  if (!stockResult && !previousInfo.stockLocations?.length && (result || state.inventory.length)) {
+    try {
+      const source = await readBundledStockSource();
+      stockResult = source.result;
+      stockFileName = source.fileName;
+      stockFileSize = source.fileSize;
+    } catch (error) {
+      stockSourceError = error.message || "error de lectura";
+    }
+  }
   let products = result ? result.products : state.inventory;
   let stockSummary = null;
   if (stockResult) {
@@ -433,6 +529,7 @@ async function commitInventoryData({
     ...(stockResult ? {
       stockFileName,
       stockLoadedAt: loadedAt,
+      stockLocations: stockResult.locations,
       stockProductCount: stockResult.productCount,
       stockLocationCount: stockResult.locationCount,
       stockMatchedProductCount: stockSummary.matchedProductCount,
@@ -448,6 +545,7 @@ async function commitInventoryData({
   await save;
   state.inventory = nextState.inventory;
   state.inventoryInfo = nextState.inventoryInfo;
+  state.stockLocations = Array.isArray(info.stockLocations) ? info.stockLocations : [];
   state.draft = nextState.draft;
   if (result) {
     setSelectedProduct(null);
@@ -470,6 +568,8 @@ async function commitInventoryData({
       `Existencias actualizadas: ${stockSummary.matchedProductCount.toLocaleString("es-VE")} productos relacionados en ${stockResult.locationCount} sucursales. ${stockFileName}${stockSummary.unmatchedStockProductCount ? ` · ${stockSummary.unmatchedStockProductCount} códigos de existencia no aparecen en el inventario de precios.` : ""}`,
       "success"
     );
+  } else if (stockSourceError) {
+    showMessage(`No se pudo cargar el XML real de existencias «TOMA DE INVENTARIO.xml»: ${stockSourceError}. El inventario de precios no incluye stock de reemplazo.`, "info");
   }
   showToast(stockResult
     ? result
@@ -477,6 +577,24 @@ async function commitInventoryData({
       : "Existencias guardadas en este dispositivo."
     : "Inventario guardado en este dispositivo.");
   return true;
+}
+
+async function readBundledStockSource() {
+  let xmlText = window.__INVENTORY_STOCK_XML__;
+  let fileName = "TOMA DE INVENTARIO.xml · Repositorio";
+  if (typeof xmlText !== "string") {
+    if (location.protocol === "file:") {
+      throw new Error("el archivo local no contiene una copia incorporada del XML.");
+    }
+    const response = await fetch("./TOMA%20DE%20INVENTARIO.xml", { cache: "no-store" });
+    if (!response.ok) throw new Error(`el repositorio respondió con el estado ${response.status}.`);
+    xmlText = await response.text();
+  } else {
+    fileName = "TOMA DE INVENTARIO.xml · Incorporado";
+  }
+  const fileSize = new Blob([xmlText]).size;
+  if (fileSize > MAX_FILE_SIZE) throw new Error("el XML de existencias supera el límite de 20 MB.");
+  return { result: parseAvailabilityInventory(xmlText), fileName, fileSize };
 }
 
 async function commitInventoryText(xmlText, fileName, fileSize, confirmReplacement) {
@@ -560,12 +678,16 @@ async function loadRepositoryInventory(initial = false) {
     if (fileSize > MAX_FILE_SIZE) {
       throw new Error("El XML del repositorio supera el límite de 20 MB.");
     }
-    committed = await commitInventoryText(
-      xmlText,
-      "INVENTARIO.xml · Repositorio",
+    const stockSource = await readBundledStockSource();
+    committed = await commitInventoryData({
+      result: parseInventory(xmlText),
+      fileName: "INVENTARIO.xml · Repositorio",
       fileSize,
-      !initial && state.inventory.length > 0
-    );
+      stockResult: stockSource.result,
+      stockFileName: stockSource.fileName,
+      stockFileSize: stockSource.fileSize,
+      confirmReplacement: !initial && state.inventory.length > 0
+    });
   } catch (error) {
     showMessage(`No se pudo cargar el XML del repositorio: ${error.message || "error de conexión"}. Tu inventario guardado sigue intacto.`);
   } finally {
@@ -603,7 +725,7 @@ async function importOrderFile(file) {
         if (product) {
           const color = getProductColorByCode(product, importedLine.colorCode) ||
             getProductColorFromDescription(product, importedLine.description);
-          nextDraft = addLine(nextDraft, product, importedLine.quantity, importedLine.unit, color);
+          nextDraft = addLine(nextDraft, product, importedLine.quantity, importedLine.unit, color, true);
         } else {
           const fullDescription = [importedLine.item, importedLine.description].filter(Boolean).join(" ").trim() || code;
           const item = importedLine.item || fullDescription.split(/\s+/)[0];
@@ -617,22 +739,10 @@ async function importOrderFile(file) {
             cost: 0,
             price: 0
           };
-          const existingIndex = nextDraft.lines.findIndex((line) =>
-            line.missing &&
-            line.product.code.toLocaleLowerCase("es") === code.toLocaleLowerCase("es") &&
-            line.unit === importedLine.unit
-          );
-          if (existingIndex >= 0) {
-            const lines = nextDraft.lines.map((line, index) => index === existingIndex
-              ? { ...line, quantity: line.quantity + importedLine.quantity }
-              : line);
-            nextDraft = { ...nextDraft, lines };
-          } else {
-            nextDraft = {
-              ...nextDraft,
-              lines: [...nextDraft.lines, { product: missingProduct, quantity: importedLine.quantity, unit: importedLine.unit, missing: true }]
-            };
-          }
+          nextDraft = {
+            ...nextDraft,
+            lines: [...nextDraft.lines, { product: missingProduct, quantity: importedLine.quantity, unit: importedLine.unit, missing: true }]
+          };
           unmatchedCodes.add(code);
         }
         added += 1;
@@ -677,6 +787,47 @@ function downloadOrder() {
         : "Agrega al menos un producto al pedido.");
     return;
   }
+  const audit = auditarPedido(flattenStockLocations(), state.draft.lines);
+  const dialog = $("auditDialog");
+  const results = $("auditResults");
+  const entries = [
+    ...audit.orderedStockAlerts.map((item) => ({
+      ...item,
+      section: "EN PEDIDO",
+      label: `${item.type === "critical-negative" ? "CRÍTICO NEGATIVO" : item.stock === 0 ? "AGOTADO / PEDIR" : "STOCK NEGATIVO"} · stock ${item.stock}`
+    })),
+    ...audit.omittedStockAlerts.map((item) => ({
+      ...item,
+      section: "OMITIDO EN PEDIDO",
+      label: `${item.type === "critical-negative" ? "CRÍTICO NEGATIVO" : "AGOTADO / PEDIR"} · stock ${item.stock}`
+    })),
+    ...audit.duplicates.map((item) => ({
+      ...item,
+      type: "duplicate",
+      section: "EN PEDIDO",
+      label: `DUPLICADO ×${item.count}`
+    }))
+  ];
+  $("auditTitle").textContent = entries.length
+    ? `Auditoría: ${entries.length} alerta${entries.length === 1 ? "" : "s"}`
+    : "Auditoría sin alertas de stock";
+  results.innerHTML = entries.length
+    ? entries.map((item) => `<li class="${item.type === "critical-negative" ? "audit-critical" : item.type === "duplicate" ? "audit-duplicate" : "audit-zero"}"><strong>${item.section}</strong><span>${escapeHtml(item.sku)}${item.description ? ` · ${escapeHtml(item.description)}` : ""}${item.location ? ` · ${escapeHtml(item.location)}` : ""}</span><small>${escapeHtml(item.label)}</small></li>`).join("")
+    : `<li class="audit-clean"><strong>Sin alertas de stock ni SKUs omitidos en cero/crítico.</strong><span>${state.stockLocations.length ? "La revisión usó el XML de existencias cargado." : "No se cargó un XML de existencias; revisa el stock en Stellar antes de continuar."}</span></li>`;
+  const confirm = $("auditConfirm");
+  const checkbox = $("auditAcknowledge");
+  checkbox.checked = false;
+  confirm.disabled = true;
+  dialog.showModal();
+}
+
+function confirmAuditAndDownload() {
+  if (!$("auditAcknowledge").checked) return;
+  $("auditDialog").close();
+  exportOrderFile();
+}
+
+function exportOrderFile() {
   try {
     const blob = createWorkbookBlob(state.inventory, state.draft);
     const url = URL.createObjectURL(blob);
@@ -898,6 +1049,13 @@ function configureOrderControls() {
     showToast("Pedido vacío.");
   });
   $("exportButton").addEventListener("click", downloadOrder);
+  $("auditConfirm").addEventListener("click", confirmAuditAndDownload);
+  $("auditCancel").addEventListener("click", () => $("auditDialog").close());
+  $("auditAcknowledge").addEventListener("change", (event) => {
+    $("auditConfirm").disabled = !event.target.checked;
+  });
+  $("soundToggle").checked = configuredOn("soundToggle", "inventory-alert-sound", false);
+  $("soundToggle").addEventListener("change", (event) => setPreference("inventory-alert-sound", event.target.checked));
   document.querySelectorAll("[data-mobile-view]").forEach((button) => {
     button.addEventListener("click", () => setMobileView(button.dataset.mobileView));
   });
@@ -909,6 +1067,7 @@ async function restoreSavedState() {
     const products = Array.isArray(saved.inventory?.products) ? saved.inventory.products : [];
     state.inventory = products;
     state.inventoryInfo = products.length && saved.inventory.info ? saved.inventory.info : null;
+    state.stockLocations = Array.isArray(state.inventoryInfo?.stockLocations) ? state.inventoryInfo.stockLocations : [];
     const draft = normalizeDraft(saved.draft);
     state.draft = products.length ? reconcileDraft(draft, products) : draft;
     renderDepartments();
@@ -1013,6 +1172,17 @@ async function startApp() {
   await restoreSavedState();
   if (!state.inventory.length && location.protocol !== "file:" && navigator.onLine) {
     await loadRepositoryInventory(true);
+  } else if (state.inventory.length && !state.stockLocations.length && location.protocol !== "file:" && navigator.onLine) {
+    try {
+      const source = await readBundledStockSource();
+      await commitInventoryData({
+        stockResult: source.result,
+        stockFileName: source.fileName,
+        stockFileSize: source.fileSize
+      });
+    } catch (error) {
+      showMessage(`No se pudo cargar el XML real de existencias «TOMA DE INVENTARIO.xml»: ${error.message || "error de lectura"}.`, "info");
+    }
   }
   registerOfflineSupport();
 }
