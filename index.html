@@ -184,6 +184,9 @@
               </div>
               <button id="exportButton" class="button button-primary export-button" type="button" disabled>⇩ Descargar Excel</button>
             </div>
+            <div class="alert-preferences">
+              <label><input id="soundToggle" type="checkbox"><span>Sonido suave de alerta</span></label>
+            </div>
             <button id="clearOrderButton" class="clear-order" type="button" disabled>Vaciar pedido</button>
           </section>
         </div>
@@ -195,6 +198,21 @@
       </main>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="auditDialog" class="audit-dialog" aria-labelledby="auditTitle">
+      <div class="audit-dialog-content">
+        <h2 id="auditTitle">Auditoría del pedido</h2>
+        <p>Revisión de existencias reales por sucursal antes de generar el archivo.</p>
+        <ul id="auditResults" class="audit-results"></ul>
+        <label class="audit-acknowledge">
+          <input id="auditAcknowledge" type="checkbox">
+          <span>Confirmar de todas formas y descargar este pedido</span>
+        </label>
+        <div class="audit-actions">
+          <button id="auditCancel" class="button button-secondary" type="button">Cerrar y corregir</button>
+          <button id="auditConfirm" class="button button-primary" type="button" disabled>Confirmar y descargar</button>
+        </div>
+      </div>
+    </dialog>
     <script>
       if (location.protocol === "file:" && !location.pathname.toLowerCase().endsWith("/portal.html")) {
         document.getElementById("fileProtocolNotice").hidden = false;
